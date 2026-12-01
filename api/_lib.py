@@ -284,6 +284,18 @@ def finished_only(candles, meta):
     return [c for c in candles if c["t"] + 300 <= rmt + 30]
 
 
+def spark_series(candles, meta, max_points=48):
+    """ボード表示用のミニ系列: 確定5分足の終値を最大48点に間引いたリスト。
+
+    フロントのストリームライン／スパークライン描画専用。値は生の終値（円）。
+    """
+    closes = [c["c"] for c in finished_only(candles, meta)]
+    if len(closes) <= max_points:
+        return [round(v, 2) for v in closes]
+    step = (len(closes) - 1) / (max_points - 1)
+    return [round(closes[round(i * step)], 2) for i in range(max_points)]
+
+
 # ---------------------------------------------------------------- ボード集計
 def _board_row(stock):
     """1銘柄分のボード行を計算する。キャッシュ済みデータ前提（高速）。"""
@@ -322,6 +334,7 @@ def _board_row(stock):
         "atr": round(atrp, 2),
         "vol": round(vol_ratio, 2) if vol_ratio else None,
         "px": price,
+        "spark": spark_series(intra, meta_i),
         "dataTime": meta_i.get("regularMarketTime"),
     }
 
