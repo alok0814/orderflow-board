@@ -1,0 +1,1 @@
+{"functions":{"api/*.py":{"includeFiles":"api/universe.json","maxDuration":60}}}

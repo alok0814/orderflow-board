@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrderFlow Board — 日本株（実データ／約15分遅延）</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;background:#0d1117;color:#e6edf3;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+  header{padding:14px 18px;border-bottom:1px solid #21262d;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  header h1{font-size:18px;margin:0} header h1 span{color:#f0883e}
+  .live-badge{background:#9e6a03;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px}
+  .demo-badge{background:#f85149;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px}
+  .sub{color:#8b949e;font-size:12px;width:100%;line-height:1.7}
+  .tabs{display:flex;gap:8px}
+  .tabs button{background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:13px}
+  .tabs button.on{background:#1f6feb;border-color:#1f6feb}
+  button.sim{background:#238636;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
+  main{padding:14px 18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:1200px;margin:0 auto}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:14px}
+  .card h2{font-size:14px;margin:0 0 10px;color:#c9d1d9}
+  .card h2 small{color:#8b949e;font-weight:400}
+  #marketPic{width:100%;height:180px;display:block;background:#0d1117;border-radius:8px}
+  .counts{display:flex;gap:16px;font-size:13px;margin-top:8px;flex-wrap:wrap}
+  .counts b{font-size:16px} .up{color:#3fb950} .down{color:#f85149}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{color:#8b949e;text-align:left;font-weight:500;padding:4px 6px;border-bottom:1px solid #30363d}
+  td{padding:7px 6px;border-bottom:1px solid #21262d;cursor:pointer}
+  tr:hover td{background:#1c2128} tr.sel td{background:#1f2a3a}
+  .pct{font-weight:700} .score{color:#d2a8ff;font-weight:700}
+  .sector-row{display:flex;justify-content:space-between;padding:7px 4px;border-bottom:1px solid #21262d;font-size:13px}
+  .sector-row:first-of-type{background:#12261a;border-radius:6px}
+  .sector-row:last-of-type{background:#2e1616;border-radius:6px}
+  #detail{grid-column:1/-1}
+  #obChart{width:100%;height:240px;display:block;background:#0d1117;border-radius:8px}
+  .levels{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .level{background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 12px;font-size:13px}
+  .level b{display:block;font-size:15px}
+  .explain{font-size:13px;line-height:1.7;color:#c9d1d9}
+  .explain code{background:#0d1117;padding:1px 5px;border-radius:4px}
+  footer{max-width:1200px;margin:0 auto;padding:0 18px 24px;color:#8b949e;font-size:12px;line-height:1.7}
+  #flowSvg{width:100%;display:block;background:#0d1117;border-radius:8px}
+  .flow-stock{cursor:pointer}
+  .flow-stock:hover rect{stroke:#fff}
+  .tilegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .tile{border-radius:10px;padding:12px;cursor:pointer;border:1px solid rgba(255,255,255,.10);color:#fff;min-height:86px}
+  .tile:hover{border-color:#fff}
+  .tile.sel{outline:2px solid #fff;outline-offset:1px}
+  .tile .tt{font-size:15px;font-weight:700}
+  .tile .tn{font-size:11px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile .tp{font-size:20px;font-weight:800;margin-top:6px}
+  .tile .tv{font-size:11px;color:rgba(255,255,255,.78)}
+  .legend{font-size:12px;color:#8b949e;margin-top:10px}
+  .err{color:#f85149;font-size:13px}
+  @media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>OrderFlow Board <span>— 日本株・実データ版</span></h1>
+  <span id="modeBadge" class="live-badge">読み込み中…</span>
+  <div class="tabs" id="viewTabs">
+    <button data-v="board" class="on">ボード</button>
+    <button data-v="flow">フロー図</button>
+    <button data-v="tiles">タイル</button>
+  </div>
+  <button class="sim" id="refreshBtn">↻ 今すぐ更新</button>
+  <div class="sub">
+    ①強気／弱気ボード（当日騰落率を ATR＝普段の1日の値動きで割った「強さスコア」順） ②セクターフローパネル ③市場全体のドット図。銘柄クリックで、当日の確定5分足から計算したオーダーブロック・ゾーン（Z／S1／R1／R2）を表示。「フロー図」「タイル」は StockEdge の見せ方を参考にした追加ビュー（同じ実データ）。<br>
+    <span id="sourceLine">データ取得中…</span>
+  </div>
+</header>
+<main>
+  <section class="card board-only" style="grid-column:1/-1">
+    <h2>市場全体のドット図 <small>— 監視ユニバース全銘柄を当日の騰落率で1点ずつ。0%ラインの上が強気、下が弱気</small></h2>
+    <canvas id="marketPic" width="1100" height="180"></canvas>
+    <div class="counts"><span>強気 <b class="up" id="upCount">–</b> 銘柄</span><span>弱気 <b class="down" id="downCount">–</b> 銘柄</span><span>先行セクター <b id="leadSector">–</b></span><span>遅行セクター <b id="lagSector">–</b></span><span id="clock" style="margin-left:auto;color:#8b949e"></span></div>
+  </section>
+
+  <section class="card board-only">
+    <h2>🟢 強気ボード <small>— 強い順 上位20（強さスコア = 騰落率 ÷ ATR）</small></h2>
+    <table id="bullTable"><thead><tr><th>#</th><th>銘柄</th><th>騰落率</th><th>強さ</th><th>出来高比</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card board-only">
+    <h2>🔴 弱気ボード <small>— 弱い順 上位20</small></h2>
+    <table id="bearTable"><thead><tr><th>#</th><th>銘柄</th><th>騰落率</th><th>強さ</th><th>出来高比</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card board-only">
+    <h2>セクターフロー <small>— セクター平均の強さ順。銘柄が強くてもセクターが弱ければ見送る、が本家の使い方</small></h2>
+    <div id="sectorList"></div>
+  </section>
+
+  <section class="card board-only">
+    <h2>使い方（本家のルール要約）</h2>
+    <p class="explain">
+      ① ボードは取引時間中（日本 9:00〜15:30）に毎分更新が本家。本アプリは60秒ごとに自動更新。② ゾーンは<strong>確定した5分足</strong>だけで判定し、形成中の最新足は除外。③ 強気ゾーンは「構造ブレイク（直前10本の高値を終値で突破＋強い実体）の直前にあった最後の陰線」の値幅 = <code>Z</code>。④ <code>S1</code> を5分足の終値で抜けたらアイデア否定、<code>R1・R2</code> は上値（弱気なら下値）の目安。⑤ セクターが味方していない単独の動きは追わない。<br>
+      出来高比は「本日の累計出来高 ÷ 過去20営業日の平均出来高」。場中は途中経過なので、終値ベースの平均と単純比較はできない点に注意。
+    </p>
+  </section>
+
+  <section class="card" id="flowCard" style="grid-column:1/-1;display:none">
+    <h2>セクター → 銘柄フロー図 <small>— StockEdge のフロー表示を参考。線の色＝銘柄の騰落（緑＝上昇・赤＝下落）、線の太さ＝動きの大きさ。銘柄クリックで下のゾーン表示に連動</small></h2>
+    <svg id="flowSvg" viewBox="0 0 1100 600" preserveAspectRatio="xMinYMin meet" role="img" aria-label="セクターから銘柄へのフロー図"></svg>
+    <p class="legend">左＝セクター（平均騰落率つき）、右＝銘柄。ボードと同じ実データで描画。</p>
+  </section>
+
+  <section class="card" id="tileCard" style="grid-column:1/-1;display:none">
+    <h2>タイルグリッド（ヒートマップ） <small>— StockEdge のタイル表示を参考。緑＝上昇・赤＝下落、色の濃さ＝当日の動きの大きさ</small></h2>
+    <div class="tilegrid" id="tileGrid"></div>
+    <p class="legend">表記は「ティッカー ＋%.2f%%」形式。銘柄クリックで下のゾーン表示に連動。ボードと同じ実データで描画。</p>
+  </section>
+
+  <section class="card" id="detail">
+    <h2>オーダーブロック・ゾーン <small id="detailTitle">— 銘柄をクリックしてください</small></h2>
+    <canvas id="obChart" width="1100" height="240"></canvas>
+    <div class="levels" id="levels"></div>
+    <p class="explain" id="detailNote">ゾーンの読み方：色の帯がオーダーブロック・ゾーン（Z）。ここまで価格が戻ってきたら反発しやすい、という仮説の場所。S1を5分足の終値で抜けたらその仮説は否定。R1・R2は「ここまで伸びたら」の目安で、買い推奨ではありません。</p>
+  </section>
+</main>
+<footer>
+  <strong>データについて：</strong> Yahoo Finance chart API（非公式・キー不要）をサーバー側で取得。無料データのため<strong>約15分遅延</strong>。場外（夜間・休日）は直近営業日の終値ベースになります。取得に失敗した銘柄はボードから除外されます（件数はサーバー側で集計）。Yahoo に一切接続できない場合は、画面上部のバッジが赤い「デモデータ」表示に切り替わり、内蔵のサンプル数値で表示します（実データと混同しないための明示）。<br>
+  本アプリは order-block.com の仕組みを再実装した個人用ツールです。数値は投資助言・売買推奨ではありません。
+</footer>
+<script>
+let stocks = [];
+let boardMode = "live";
+let selected = null;
+let view = "board";
+let lastDetail = null;
+const $ = id => document.getElementById(id);
+const score = d => (d.atr && d.atr > 0) ? d.ch / d.atr : 0;
+const fmt = (v, d=2) => (v>0?"+":"") + Number(v).toFixed(d);
+const jstTime = ts => new Date(ts*1000).toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo",hour:"2-digit",minute:"2-digit"});
+const jstDateTime = ts => new Date(ts*1000).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+
+async function loadBoard(){
+  try{
+    const res = await fetch("/api/board");
+    const b = await res.json();
+    stocks = b.stocks || [];
+    boardMode = b.mode;
+    const badge = $("modeBadge");
+    if(b.mode === "live"){
+      badge.className = "live-badge";
+      badge.textContent = "実データ（Yahoo Finance・約15分遅延）";
+    }else{
+      badge.className = "demo-badge";
+      badge.textContent = "デモデータ：実際の株価ではありません";
+    }
+    $("sourceLine").textContent =
+      "データソース: " + b.source +
+      " ／ 最終更新: " + new Date(b.updatedAt*1000).toLocaleTimeString("ja-JP") +
+      (b.dataTime ? " ／ 市場データ時刻: " + jstDateTime(b.dataTime) : "") +
+      (b.errors ? " ／ 取得失敗 " + b.errors + " 銘柄（ボードから除外）" : "") +
+      " ／ 60秒ごとに自動更新";
+    if(!selected && stocks.length){
+      const bull = [...stocks].filter(d=>d.ch>0).sort((a,b)=>score(b)-score(a));
+      selected = bull[0] || stocks[0];
+    }
+    render();
+    if(selected) loadDetail(selected.t);
+  }catch(e){
+    $("sourceLine").innerHTML = '<span class="err">サーバーからデータを取得できませんでした。server.py が起動しているか確認してください。</span>';
+  }
+}
+
+function render(){
+  const data = stocks;
+  if(!data.length) return;
+  const bull = [...data].filter(d=>d.ch>0).sort((a,b)=>score(b)-score(a));
+  const bear = [...data].filter(d=>d.ch<=0).sort((a,b)=>score(a)-score(b));
+  $("upCount").textContent = bull.length; $("downCount").textContent = bear.length;
+  const sec = {};
+  data.forEach(d=>{ (sec[d.s]=sec[d.s]||[]).push(d); });
+  const secs = Object.entries(sec).map(([k,v])=>({
+      s:k, n:v.length,
+      avgCh: v.reduce((a,b)=>a+b.ch,0)/v.length,
+      avgScore: v.reduce((a,b)=>a+score(b),0)/v.length
+    })).sort((a,b)=>b.avgScore-a.avgScore);
+  $("leadSector").textContent = secs[0].s + " " + fmt(secs[0].avgCh) + "%";
+  $("lagSector").textContent = secs[secs.length-1].s + " " + fmt(secs[secs.length-1].avgCh) + "%";
+  $("sectorList").innerHTML = secs.map((x,i)=>
+    `<div class="sector-row"><span>${i===0?"🥇 ":i===secs.length-1?"🔻":""}${x.s}（${x.n}銘柄）</span><b class="${x.avgCh>=0?"up":"down"}">${fmt(x.avgCh)}% ／ 強さ ${x.avgScore.toFixed(2)}</b></div>`).join("");
+  const row = (d,i)=>`<tr data-t="${d.t}"><td>${i+1}</td><td>${d.t} ${d.n}</td><td class="pct ${d.ch>=0?"up":"down"}">${fmt(d.ch)}%</td><td class="score">${score(d).toFixed(2)}</td><td>${d.vol==null?"–":d.vol.toFixed(1)+"×"}</td></tr>`;
+  $("bullTable").querySelector("tbody").innerHTML = bull.slice(0,20).map(row).join("") || `<tr><td colspan="5">なし</td></tr>`;
+  $("bearTable").querySelector("tbody").innerHTML = bear.slice(0,20).map(row).join("") || `<tr><td colspan="5">なし</td></tr>`;
+  document.querySelectorAll("tr[data-t]").forEach(tr=>{
+    tr.classList.toggle("sel", tr.dataset.t === (selected && selected.t));
+    tr.onclick = ()=>{ selected = data.find(d=>d.t===tr.dataset.t); render(); loadDetail(tr.dataset.t); };
+  });
+  drawMarketPic(data);
+  renderFlow(data);
+  renderTiles(data);
+  $("clock").textContent = "表示時刻 " + new Date().toLocaleTimeString("ja-JP");
+}
+
+function drawMarketPic(data){
+  const c = $("marketPic"), ctx = c.getContext("2d");
+  const W=c.width, H=c.height, mid=H/2;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#30363d"; ctx.beginPath(); ctx.moveTo(0,mid); ctx.lineTo(W,mid); ctx.stroke();
+  ctx.fillStyle="#8b949e"; ctx.font="12px sans-serif"; ctx.fillText("0%", 6, mid-6);
+  const maxCh = Math.max(1.5, ...data.map(d=>Math.abs(d.ch)));
+  data.forEach((d,i)=>{
+    const x = 30 + (i/(data.length-1||1))*(W-60) + (Math.sin(i*7.3)*8);
+    const y = mid - (d.ch/maxCh)*(mid-14);
+    ctx.fillStyle = d.ch>=0 ? "#3fb950" : "#f85149";
+    ctx.beginPath(); ctx.arc(x,y, d.t===(selected&&selected.t)?8:5.5, 0, Math.PI*2); ctx.fill();
+    if(d.t===(selected&&selected.t)){ ctx.strokeStyle="#fff"; ctx.beginPath(); ctx.arc(x,y,11,0,Math.PI*2); ctx.stroke(); }
+    ctx.fillStyle="#8b949e"; ctx.font="10px sans-serif"; ctx.fillText(d.t, x-14, H-6);
+  });
+}
+
+async function loadDetail(ticker){
+  try{
+    const res = await fetch("/api/stock?t=" + encodeURIComponent(ticker));
+    lastDetail = await res.json();
+    renderDetail();
+  }catch(e){
+    $("detailTitle").textContent = "— 取得に失敗しました";
+  }
+}
+
+function renderDetail(){
+  const det = lastDetail;
+  if(!det || !det.candles || !det.candles.length) return;
+  const cs = det.candles, z = det.zone;
+  const d = stocks.find(x=>x.t===det.ticker);
+  const chTxt = det.chg!=null ? fmt(det.chg)+"%" : (d ? fmt(d.ch)+"%" : "–");
+  $("detailTitle").textContent = `— ${det.ticker} ${det.name}（${det.sector}）当日 ${chTxt}` +
+    (det.mode==="demo" ? " ※デモ" : "") +
+    (z ? ` ／ ゾーン: ${z.direction==="bull"?"強気":"弱気"}（${cs[z.zoneIndex] ? jstTime(cs[z.zoneIndex].t) : ""} の足が起点）` : " ／ 本日ゾーン未形成");
+  $("detailNote").textContent = det.note + " ゾーンの読み方：色の帯がオーダーブロック・ゾーン（Z）。ここまで価格が戻ってきたら反発しやすい、という仮説の場所。S1を5分足の終値で抜けたらその仮説は否定。R1・R2は目安で、買い推奨ではありません。";
+  if(z){
+    $("levels").innerHTML = [
+      ["Z ゾーン", z.zoneBottom.toLocaleString()+" – "+z.zoneTop.toLocaleString(), z.direction==="bull"?"#3fb950":"#f85149"],
+      ["S1 否定ライン", z.s1.toLocaleString(), "#f85149"],
+      ["R1 目安", z.r1.toLocaleString(), "#e6edf3"],
+      ["R2 目安", z.r2.toLocaleString(), "#e6edf3"],
+      ["現在値", (det.price!=null?det.price:cs[cs.length-1].c).toLocaleString(), "#e6edf3"]
+    ].map(([k,v,c])=>`<div class="level"><span style="color:#8b949e">${k}</span><b style="color:${c}">${v}</b></div>`).join("");
+  }else{
+    $("levels").innerHTML = `<div class="level"><span style="color:#8b949e">ゾーン</span><b>本日は構造ブレイクが無く、ゾーン未形成</b></div>` +
+      `<div class="level"><span style="color:#8b949e">現在値</span><b>${(det.price!=null?det.price:cs[cs.length-1].c).toLocaleString()}</b></div>`;
+  }
+  const c=$("obChart"), ctx=c.getContext("2d"), W=c.width, H=c.height;
+  ctx.clearRect(0,0,W,H);
+  const extra = z ? [z.zoneTop, z.zoneBottom, z.r1, z.r2, z.s1] : [];
+  const all=[...cs.flatMap(x=>[x.h,x.l]), ...extra];
+  const mn=Math.min(...all)*0.999, mx=Math.max(...all)*1.001;
+  const Y=v=>H-26-((v-mn)/(mx-mn))*(H-40), X=i=>34+i*(W-70)/Math.max(1,cs.length-1);
+  if(z){
+    ctx.fillStyle = z.direction==="bull" ? "rgba(63,185,80,.18)" : "rgba(248,81,73,.18)";
+    const x0 = X(z.zoneIndex), x1 = W-16;
+    ctx.fillRect(x0, Y(z.zoneTop), x1-x0, Math.max(2, Y(z.zoneBottom)-Y(z.zoneTop)));
+    ctx.strokeStyle="#8b949e"; ctx.setLineDash([4,4]);
+    [[z.s1,"S1"],[z.r1,"R1"],[z.r2,"R2"]].forEach(([v,lb])=>{ ctx.beginPath(); ctx.moveTo(24,Y(v)); ctx.lineTo(W-10,Y(v)); ctx.stroke(); ctx.fillStyle="#8b949e"; ctx.font="11px sans-serif"; ctx.fillText(lb, 26, Y(v)-4); });
+    ctx.setLineDash([]);
+  }
+  const bw = Math.max(2, Math.min(9, (W-70)/cs.length*0.62));
+  cs.forEach((k,i)=>{
+    const up=k.c>=k.o, x=X(i);
+    ctx.strokeStyle=up?"#3fb950":"#f85149"; ctx.fillStyle=up?"#3fb950":"#f85149";
+    ctx.beginPath(); ctx.moveTo(x,Y(k.h)); ctx.lineTo(x,Y(k.l)); ctx.stroke();
+    ctx.fillRect(x-bw/2, Y(Math.max(k.o,k.c)), bw, Math.max(2,Math.abs(Y(k.o)-Y(k.c))));
+  });
+  ctx.fillStyle="#8b949e"; ctx.font="11px sans-serif";
+  for(let i=0;i<cs.length;i+=12){ ctx.fillText(jstTime(cs[i].t), X(i)-12, H-8); }
+  ctx.fillText(`← 当日5分足（確定足のみ・${cs.length}本）　色の帯 = オーダーブロック・ゾーン Z`, 24, 14);
+}
+
+function renderFlow(data){
+  const rowH=30, gap=18, padTop=16, padBot=16;
+  const bySec={};
+  data.forEach(d=>{ (bySec[d.s]=bySec[d.s]||[]).push(d); });
+  const groups = Object.entries(bySec).map(([s,items])=>({
+    s, items:[...items].sort((a,b)=>b.ch-a.ch),
+    avg: items.reduce((a,b)=>a+b.ch,0)/items.length
+  })).sort((a,b)=>b.avg-a.avg);
+  const H = padTop + data.length*rowH + Math.max(0,groups.length-1)*gap + padBot;
+  const secX=8, secW=190, stkX=706, stkW=386;
+  let y = padTop;
+  const parts = [];
+  groups.forEach(g=>{
+    const gH = g.items.length*rowH, cy = y + gH/2;
+    const col = g.avg>=0 ? "#3fb950" : "#f85149";
+    g.items.forEach((d,i)=>{
+      const sy = y + i*rowH + rowH/2;
+      const c2 = d.ch>=0 ? "#3fb950" : "#f85149";
+      const w = Math.min(6, 1.2 + Math.abs(d.ch)*1.1);
+      parts.push(`<path d="M ${secX+secW} ${cy} C ${secX+secW+170} ${cy}, ${stkX-170} ${sy}, ${stkX} ${sy}" fill="none" stroke="${c2}" stroke-width="${w.toFixed(1)}" opacity="0.65"/>`);
+    });
+    parts.push(`<g><rect x="${secX}" y="${y}" width="${secW}" height="${gH}" rx="8" fill="${g.avg>=0?"rgba(63,185,80,.16)":"rgba(248,81,73,.16)"}" stroke="${col}"/><text x="${secX+12}" y="${cy-2}" fill="#e6edf3" font-size="14" font-weight="700">${g.s}</text><text x="${secX+12}" y="${cy+16}" fill="${col}" font-size="12">${fmt(g.avg)}% ・ ${g.items.length}銘柄</text></g>`);
+    g.items.forEach((d,i)=>{
+      const sy = y + i*rowH;
+      const c2 = d.ch>=0 ? "#3fb950" : "#f85149";
+      const sel = selected && d.t===selected.t;
+      const nm = d.n.length>12 ? d.n.slice(0,12)+"…" : d.n;
+      parts.push(`<g class="flow-stock" data-t="${d.t}"><rect x="${stkX}" y="${sy+3}" width="${stkW}" height="${rowH-6}" rx="6" fill="${d.ch>=0?"rgba(63,185,80,.13)":"rgba(248,81,73,.13)"}" stroke="${sel?"#ffffff":c2}" stroke-width="${sel?2:1}"/><text x="${stkX+12}" y="${sy+rowH/2+5}" fill="#e6edf3" font-size="13" font-weight="700">${d.t}</text><text x="${stkX+140}" y="${sy+rowH/2+5}" fill="#c9d1d9" font-size="12">${nm}</text><text x="${stkX+stkW-12}" y="${sy+rowH/2+5}" fill="${c2}" font-size="13" font-weight="700" text-anchor="end">${fmt(d.ch)}%</text></g>`);
+    });
+    y += gH + gap;
+  });
+  const svg = $("flowSvg");
+  svg.setAttribute("viewBox", `0 0 1100 ${H}`);
+  svg.innerHTML = parts.join("");
+  svg.querySelectorAll(".flow-stock").forEach(gEl=>{
+    gEl.onclick = ()=>{ selected = data.find(d=>d.t===gEl.dataset.t); render(); loadDetail(gEl.dataset.t); };
+  });
+}
+
+function renderTiles(data){
+  const items=[...data].sort((a,b)=>b.ch-a.ch);
+  $("tileGrid").innerHTML = items.map(d=>{
+    const a = Math.min(0.88, 0.30 + Math.abs(d.ch)*0.13);
+    const bg = d.ch>=0 ? `rgba(46,160,67,${a.toFixed(2)})` : `rgba(248,81,73,${a.toFixed(2)})`;
+    const sel = selected && d.t===selected.t ? " sel" : "";
+    return `<div class="tile${sel}" data-t="${d.t}" style="background:${bg}"><div class="tt">${d.t}</div><div class="tn">${d.n} ・ ${d.s}</div><div class="tp">${fmt(d.ch)}%</div><div class="tv">出来高比 ${d.vol==null?"–":d.vol.toFixed(1)+"×"} ・ 強さ ${score(d).toFixed(2)}</div></div>`;
+  }).join("");
+  $("tileGrid").querySelectorAll(".tile").forEach(el=>{
+    el.onclick = ()=>{ selected = data.find(d=>d.t===el.dataset.t); render(); loadDetail(el.dataset.t); };
+  });
+}
+
+function setView(v){
+  view = v;
+  document.querySelectorAll(".board-only").forEach(el=>{ el.style.display = v==="board" ? "" : "none"; });
+  $("flowCard").style.display = v==="flow" ? "" : "none";
+  $("tileCard").style.display = v==="tiles" ? "" : "none";
+  $("viewTabs").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x.dataset.v===v));
+}
+$("viewTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>setView(b.dataset.v));
+$("refreshBtn").onclick = loadBoard;
+loadBoard();
+setInterval(loadBoard, 60000);
+</script>
+</body>
+</html>

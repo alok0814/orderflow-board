@@ -1,0 +1,3 @@
+# OrderFlow Board — Vercel Python functions
+# 依存は Python 標準ライブラリのみ。インストール対象は無し。
+# （このファイルは Vercel に Python ランタイムを検出させるためだけに置く）
